@@ -9,7 +9,9 @@ HTML documentation.
 |---|---|
 | `ai-coding-agents.svg` | The diagram, vector, transparent background. |
 | `ai-coding-agents.png` | The diagram, 1050 x 750 pixels, transparent background, 288 dpi so that PowerPoint inserts it at 350 x 250. |
-| `generate_ai_coding_agents.py` | Python generator of the SVG (standard library only). |
+| `ai-coding-agents-white.svg` | The diagram, vector, white background, for the slides where a transparent background is not possible. |
+| `ai-coding-agents-white.png` | The diagram, 1050 x 750 pixels, white background, 288 dpi. |
+| `generate_ai_coding_agents.py` | Python generator of the two SVG (standard library only). |
 | `logos/` | Logos not already in `docs/_static`. |
 
 The Airbus, CS Group and ESA logos are read from `docs/_static`. The other logos come from:
@@ -26,7 +28,8 @@ The Airbus, CS Group and ESA logos are read from `docs/_static`. The other logos
 python presentations/ai-coding-agents/generate_ai_coding_agents.py
 ```
 
-Then render the PNG with a headless Chromium browser (Chrome or Edge), 3 times the size, transparent background:
+Then render the PNG with a headless Chromium browser (Chrome or Edge), 3 times the size, transparent background (same
+command with `ai-coding-agents-white` for the white background variant):
 
 ```shell
 chrome --headless --hide-scrollbars --force-device-scale-factor=3 --window-size=350,250 \

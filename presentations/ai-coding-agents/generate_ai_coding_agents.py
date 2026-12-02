@@ -12,8 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Generate ai-coding-agents.svg: a 350x250 diagram, with a transparent background, of how AI coding agents
-(Claude, Mistral) are used on RS-Python, for slides.
+"""Generate ai-coding-agents.svg and ai-coding-agents-white.svg: a 350x250 diagram, with a transparent or a white
+background, of how AI coding agents (Claude, Mistral) are used on RS-Python, for slides.
 
 Usage: python3 generate_ai_coding_agents.py (standard library only; see the README to render the PNG)
 """
@@ -144,8 +144,8 @@ def benefits() -> list[str]:
     return p
 
 
-def diagram() -> str:
-    """The whole SVG document."""
+def diagram(background: str = "") -> str:
+    """The whole SVG document, with a transparent background or a background of the given colour."""
     arrow = (
         '<marker id="{}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" '
         'orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="{}" stroke-width="2" '
@@ -155,6 +155,7 @@ def diagram() -> str:
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '
         'font-family="Segoe UI, Arial, sans-serif">',
         f"<defs>{arrow.format('a', LINE)}{arrow.format('g', GREEN)}</defs>",
+        *([f'<rect width="{W}" height="{H}" fill="{background}"/>'] if background else []),
         f'<text x="{W / 2}" y="22" text-anchor="middle" font-size="15" font-weight="700" fill="{NAVY}">'
         "AI coding agents on RS-Python</text>",
         *cards(),
@@ -167,9 +168,10 @@ def diagram() -> str:
 
 def main():
     """Command line entry point."""
-    out = HERE / "ai-coding-agents.svg"
-    out.write_text(diagram(), encoding="utf-8")
-    print(f"written: {out}")
+    for name, background in (("ai-coding-agents.svg", ""), ("ai-coding-agents-white.svg", "#FFFFFF")):
+        out = HERE / name
+        out.write_text(diagram(background), encoding="utf-8")
+        print(f"written: {out}")
 
 
 if __name__ == "__main__":
