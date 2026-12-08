@@ -195,11 +195,11 @@ cluster**. Dask then only runs the computation.
 |---|---|
 | 1 to 3 | Unchanged: cluster creation, payload file, REST call. |
 | 4 | rs-dpr-service completes the payload as before (`reuse_cluster`) and reads the **image of the cluster** from Dask Gateway (`options["image"]` of the cluster report, which the init notebooks already use to find clusters). The processor name is no longer needed to choose an image. |
-| 5 | rs-dpr-service creates a Kubernetes `Job` (one pod, `restartPolicy: Never`, `backoffLimit: 0`) with that image and with **its own `requests` and `limits` for RAM and CPU**, sized for the driver of this processor (see [Sizing and placing the driver pod](#sizing-and-placing-the-driver-pod)). The payload location, the S3 settings and the OpenTelemetry trace context are passed as environment variables, the JupyterHub token in a per-run `Secret` owned by the Job. |
-| 6 | The driver pod downloads the configuration and runs `eopf_otel trigger local payload.yaml`: it is the code of `ProcessorCaller.init`/`trigger` of today, packaged as a small runner that works with Python 3.11 to 3.13. |
+| 5 | rs-dpr-service creates a Kubernetes `Job` (one pod, `restartPolicy: Never`, `backoffLimit: 0`) with that image and with **its own `requests` and `limits` for RAM and CPU**, sized for the driver of this processor (see [Sizing and placing the driver pod](#sizing-and-placing-the-driver-pod)). The payload location, the S3 settings and the OpenTelemetry trace context are passed to the driver. Credentials are supplied through a per-run `Secret`; secret values must not appear in labels, annotations or logs. |
+| 6 | The driver pod downloads the configuration from S3 (or accesses the configured shared storage) and runs `eopf_otel trigger local payload.yaml`: it is the code of `ProcessorCaller.init`/`trigger` of today, packaged as a small runner that works with Python 3.11 to 3.13. |
 | 7 | EOPF-CPM connects to the existing cluster (`reuse_cluster`) and submits its tasks. These are the **only** Dask tasks. |
-| Logs and status | rs-dpr-service reads the pod logs and the Job status with the Kubernetes API (the logs are also collected by Alloy and Loki), and exposes them as today to the Prefect flow. |
-| Cancellation | rs-dpr-service deletes the Job. The pod receives a SIGTERM, which EOPF-CPM already handles; the termination grace period replaces the `time.sleep(60)` followed by SIGKILL. |
+| Logs and status | rs-dpr-service reads the pod logs and the Job status with the Kubernetes API (the logs are also collected by Alloy and Loki), and exposes them as today to the Prefect flow. The Job-to-OGC-job mapping is persisted so a service restart does not lose track of a run. |
+| Cancellation | rs-dpr-service deletes the Job with foreground propagation and a configured termination grace period. The runner must forward SIGTERM to its EOPF subprocess, wait for it to exit, and tolerate SIGKILL after the grace period; graceful EOPF shutdown must be verified, not assumed. |
 
 ### What is gained
 
@@ -237,12 +237,28 @@ critical parameter of this design.
 | Topic | Proposal |
 |---|---|
 | **Where the size is defined** | A `driver_resources` setting (`cpu`, `memory`) with a default value in the Helm values of rs-dpr-service, overridable per processor, next to the existing `resources_min` of the [task table](../rs-client-libraries/docs/doc/flows/tasktable-payload.md) (which today describes the Dask workers). The processor owner knows best. |
-| **Request and limit** | Equal (Kubernetes QoS class *Guaranteed*): the memory is reserved, the pod is not evicted before the others, and the CPU is not throttled by neighbours. |
+| **Request and limit** | Equal for CPU and memory (Kubernetes QoS class *Guaranteed*): requests participate in scheduling and memory reservation; a CPU limit can still throttle the container at that limit. |
 | **Initial values** | To be measured (see [Measure the driver footprint](#measure-the-driver-footprint)). Until then, start from the measured peak plus a margin, and keep a generous default for the biggest processors. |
-| **Concurrent runs** | A `ResourceQuota` on the namespace of the Jobs caps the total RAM and CPU of the drivers. Beyond it, the Job stays `Pending`: rs-dpr-service reports the run as *queued* and applies a start timeout (`activeDeadlineSeconds` does not cover the pending phase, so the service watches it). |
+| **Concurrent runs** | A `ResourceQuota` on the namespace of the Jobs caps aggregate resource use. If quota admission rejects Pod creation, the Job may have no Pod and its events show the rejection; if a Pod is admitted but cannot be scheduled, it remains `Pending`. The service handles both cases, reports the run as *accepted* while waiting, and enforces a start timeout itself (`activeDeadlineSeconds` does not bound the period before a Pod starts). |
 | **Under-sizing** | If the driver pod ends with `OOMKilled`, rs-dpr-service reports a clear error ("driver out of memory, limit = X") instead of a generic failure, so that the size can be corrected. |
-| **Placement** | A small dedicated **driver node pool** (preferred), or the scheduler node pool as a fallback (see the sizing note in [Impact on the infrastructure](#7-impact-on-the-infrastructure)). Not the worker pool, to keep the drivers from taking capacity from the computation. The node selector and the tolerations are set by a `driver_pod_overrides` setting, a patch merged into the pod template of the Job, which the local mode also uses (see [Network of the driver pod](#network-of-the-driver-pod)). |
-| **Per-user fairness** | One Job per run, labelled with the user and the cluster, so the quotas and the dashboards can be split by user. |
+| **Placement** | A small dedicated **driver node pool** (preferred), or the scheduler node pool as a fallback (see the sizing note in [Impact on the infrastructure](#7-impact-on-the-infrastructure)). Not the worker pool, to keep the drivers from taking capacity from the computation. The node selector and tolerations are set by a validated `driver_pod_overrides` setting, not an unrestricted patch of the Pod template. |
+| **Per-user fairness** | One Job per run, labelled with a non-sensitive user identifier and the cluster, so dashboards can be grouped by user. These labels do not enforce authorization or per-user quotas; Kubernetes `ResourceQuota` applies to aggregate use in a namespace. |
+
+### Execution contract to validate before implementation
+
+The public OGC API - Processes endpoints and the shape of the response consumed by the Prefect client remain unchanged. The internal execution record stores the Kubernetes Job name and namespace alongside the OGC job identifier; this mapping must be durable and sufficient for a service instance to resume monitoring after a restart.
+
+| Event | OGC job status | Required behavior |
+|---|---|---|
+| Request accepted and Job created | `accepted` until a driver Pod starts | Return the existing asynchronous response. A rejected Job or Pod creation is an explicit failure, not an indefinite queue. |
+| Driver Pod is running | `running` | Stream driver logs through the existing job-log endpoint. Progress may remain coarse unless the runner reports meaningful progress. |
+| Job completes and runner exits successfully | `successful` | Persist the runner result and final message before reporting success. |
+| Job fails, times out, is OOM-killed or cannot start before the start timeout | `failed` | Include the reason and relevant Kubernetes event or container termination details; do not retry the whole processing automatically. |
+| User sends `DELETE` | Preserve the current endpoint behavior: cancel the run and remove the OGC job record | Request graceful Job deletion and allow the runner to forward SIGTERM. Define and test the race with a Job that completes at the same time as the cancellation request. |
+
+The service should make Job creation idempotent for a given OGC job identifier, so a retry after an API timeout cannot launch a second processing. Finished Jobs and their credentials are cleaned up only after the result and final logs are available; the retention period must be long enough for monitoring and log collection.
+
+The current service downloads the payload/configuration directory from S3 in `ProcessorCaller.init`; the workflow can also use a shared-disk path. The Job therefore needs the correct S3 access and, if shared storage remains supported, the same PVC and mount path as the flow that wrote the payload. This must be verified in the target namespace before selecting where Jobs run.
 
 If the Kubernetes API cannot be used (e.g. a restricted environment), a degraded alternative is option B2 with a
 dedicated driver capacity in the Dask cluster: it bounds the number of drivers per worker, but it does not reserve
@@ -257,12 +273,12 @@ memory.
 | **rs-dpr-service Deployments** | One per Python/Dask version (3 today) | One generic Deployment (replicas for availability, not for versions) | Merge the `rs-dpr-service-py-*` applications of [rs-server-deployment](https://github.com/RS-PYTHON/rs-server-deployment), keep the old ones during the migration. |
 | **Routing (Envoy Gateway)** | One route per processor to the right instance | A single route | Simplify the routes and the Helm values. |
 | **CI/CD and images** | One rs-dpr-service image per Python/Dask version | One image, plus the runner packaged in the Dask images | Update the [publish workflow](ci-cd.md) and the [Dask images](../rs-workflow-env/docs/dask_images.md) build. |
-| **RBAC** | None | `ServiceAccount` and `Role` in the namespace of the Jobs: `create`, `get`, `list`, `watch`, `delete` on `jobs`; `create` on `secrets` (no `get` or `list`); `get`, `list` on `pods` and `pods/log`. | Add to the [rs-helm](https://github.com/RS-PYTHON/rs-helm) chart. Restrict to the namespace and to the Jobs labelled by the service. The local mode applies the same manifests in k3s. |
+| **RBAC** | None | A dedicated launcher `ServiceAccount` and namespace-scoped `Role`/`RoleBinding`, with only the verbs needed for Jobs, Secrets, Pods and Pod logs. A separate identity is used by driver Pods. Standard Kubernetes RBAC cannot limit `create`, `list` or `watch` to objects matching a label; labels are for selection and observability, not an authorization boundary. | Add to the [rs-helm](https://github.com/RS-PYTHON/rs-helm) chart. If stronger isolation between the service and other namespace workloads is required, review namespace/admission boundaries rather than relying on Job labels. The local mode applies the same permission model in k3s. |
 | **Node pools** | Drivers run in the `dask_worker_on_demand` pool, inside the workers | Driver pods need a place to run, with a reserved RAM and CPU | A small dedicated driver pool, see the sizing note below. |
-| **Quotas** | Cluster options limit the workers; the driver is not accounted | The driver pods are bounded and accounted | `ResourceQuota` and `LimitRange` on the namespace in which the Jobs run; `requests` equal to `limits` set on each Job from the `driver_resources` setting. |
+| **Quotas** | Cluster options limit the workers; the driver is not accounted | The driver pods are bounded and accounted | `ResourceQuota` and `LimitRange` on the namespace in which the Jobs run; `requests` equal to `limits` set on each Job from the `driver_resources` setting. Distinguish quota admission rejections from admitted Pods that remain unschedulable. |
 | **rs-dpr-service pod** | Small (256 Mi / 100m request, 1000 Mi / 500m limit) | **Unchanged: it can stay small**, as it no longer runs a driver or a Dask client with the processor environment | Keep the current Helm resources; optionally reduce them. |
 | **Network policies** | rs-dpr-service reaches Dask Gateway | The driver pod also reaches Dask Gateway (and the scheduler through it), S3 and the OpenTelemetry endpoint | Add the egress rules for the driver pods label. |
-| **Secrets** | The JupyterHub token travels in the Dask task | One short-lived `Secret` per run, owned by the Job (deleted with it) | Mount the secret as an environment variable of the driver pod. |
+| **Secrets** | The JupyterHub token travels in the Dask task | Per-run credentials are passed using a Kubernetes `Secret` and are not logged or placed in Pod labels/annotations. | Choose and test the creation/ownership sequence: a Secret cannot have a Job owner reference until that Job's UID exists. |
 | **Observability** | Logs of the service and of the workers | Logs of the driver pod, Job metrics | Add the Job dashboards in [rs-infra-monitoring](https://github.com/RS-PYTHON/rs-infra-monitoring); keep the trace context propagation (`TRACEPARENT`) which already works with a subprocess. |
 | **Dask clusters** | `scale` workers, one of which is partly used by the drivers | The same cluster, with all its CPU and RAM available to the computation | Optionally reduce the size of the clusters, which are no longer penalised by the drivers. |
 | **Cost** | Constant | A few short-lived small pods, fewer always-on service pods | Neutral to slightly positive. |
@@ -285,11 +301,11 @@ Option 1 is preferred because it isolates the drivers from the scheduler and sca
 
 The [local mode](../rs-demo/docs/local-mode.md) runs the whole system with a docker compose file
 ([rs-demo/local-mode](https://github.com/RS-PYTHON/rs-demo/tree/develop/local-mode)), for the development and for the
-CI, which runs the demo notebooks on it. It has no Kubernetes today. The goal is to run, in the local mode, **the
+CI, which runs the demo notebooks on it. Before solution D it had no Kubernetes. The goal is to run, in the local mode, **the
 same code as in the cluster mode** to start and follow the driver, with the smallest change to the local mode and the
 smallest RAM and disk footprint.
 
-### How it works today
+### Before solution D (historical)
 
 | Aspect | Cluster mode | Local mode (docker compose) |
 |---|---|---|
@@ -298,10 +314,11 @@ smallest RAM and disk footprint.
 | Cluster image | In the cluster options (`options["image"]`) | Not available: the local backend only knows the `cluster_name` option |
 | rs-dpr-service | One Deployment per Python/Dask version | One container per version (the demos only use the one of the mockup processor) |
 | Driver (task #1) | In a worker pod | In a worker process of the `dask-*` container |
-| Debug | Not possible | Experimental `local_cluster` setting: EOPF-CPM runs in the service container with its own `LocalCluster`. It needs an image variant of rs-dpr-service that contains EOPF-CPM. |
+| Debug | No dedicated setup | Former inline execution in the service's `localcluster` image; replaced by [standalone local debugging](debug-processor.md). |
 
-Note that the `LOCAL_MODE` branch of rs-dpr-service that runs EOPF-CPM in the service container (`trigger`) is only
-used by the debug setting, not by the nominal local mode.
+The old inline `LOCAL_MODE` branch and the processor/service `localcluster` image variants are retired.
+The experimental `local_cluster` setting itself remains supported: with solution D, its scheduler and workers
+run inside the driver Job, in both deployment modes.
 
 ### Principle: a minimal Kubernetes for the drivers only
 
@@ -318,7 +335,8 @@ It only runs the driver Jobs. The Dask clusters, S3, Prefect and rs-dpr-service 
   Job, the same `driver_resources`, the same Secret and the same cancellation as in the cluster mode. The few local
   specifics are **settings** of the Job, not code (see [Network of the driver pod](#network-of-the-driver-pod)).
 - **The same RBAC and quotas.** The `Role`, `RoleBinding`, `ResourceQuota` and `LimitRange` of the rs-helm chart are
-  applied in k3s. The local mode therefore tests the permissions of the service and the *queued* state of a run.
+  applied in k3s. The local mode therefore tests the permissions of the service and the waiting/timeout behavior when
+  a driver cannot start.
 
 ![Local mode with k3s](../images/dask-processing-local-mode.svg)
 
@@ -426,7 +444,7 @@ machine. This is the main cost of the design, and it is limited as follows:
 |---|---|
 | k3s server, with the components above disabled | About 500 MB of RAM when idle, to be measured; almost no CPU between two runs. |
 | `k3s-init` | Exits after a few seconds. |
-| Driver pods | Bounded by `driver_resources`, with small defaults for the local mode in the `.env` file. The `ResourceQuota` of the namespace caps the total: beyond it, the Job stays `Pending` and the run is reported as *queued*, as in the cluster mode. The heavy processors are documented as "need a big machine". |
+| Driver pods | Bounded by `driver_resources`, with small defaults for the local mode in the `.env` file. A quota can reject Pod admission, while an admitted Pod may remain `Pending` if it cannot be scheduled; the service reports the run as accepted while waiting and applies a timeout. The heavy processors are documented as "need a big machine". |
 | Start-up | About 20 to 30 seconds for k3s at `docker compose up`, in parallel with the other services. |
 
 ### What changes in the local mode
@@ -440,7 +458,7 @@ machine. This is the main cost of the design, and it is limited as follows:
 | **Environment of the driver** | As in the cluster mode: the launcher sets the S3 settings, the OpenTelemetry settings and the gateway address (`DASK_GATEWAY_<CLUSTER>_ADDRESS`) as variables of the Job, and the credentials (`LOCAL_DASK_USERNAME`, `LOCAL_DASK_PASSWORD`, S3 keys) in the per-run `Secret`. |
 | **rs-workflow-env** | Install the runner in the `local` images of the Dask clusters, like in the Kubernetes images. |
 | **rs-dpr-service** | Nothing specific to the local mode. The `LOCAL_MODE` branch that runs EOPF-CPM in the service container and the `localcluster` image variants are removed. |
-| **Debug** | The developer starts the runner by hand, from an IDE, with a payload file: it is the code of the Job pod, without rs-dpr-service. The payload connects either to the gateway of a `dask-*` container (published port) or to a `LocalCluster`. |
+| **Debug** | Use the existing processor image, mount the processor checkout, prepare a copied payload with the runner, then launch EOPF directly under the IDE with a single-process `LocalCluster`. See [Debug a processor locally](debug-processor.md). No inline execution in rs-dpr-service is required. |
 | **CI** | The workflows that run the demo notebooks start the same compose file. The GitHub-hosted runners accept privileged containers. |
 | **Documentation** | Update [Local mode](../rs-demo/docs/local-mode.md) (services table, environment variables, debug section). |
 
@@ -518,9 +536,12 @@ machine. This is the main cost of the design, and it is limited as follows:
   Jobs. rs-dpr-service uses the same Kubernetes launcher, client configuration, RBAC and quotas in both modes, so the
   CI demos test the code of the cluster mode. The local specifics are settings (`hostNetwork`, `dnsPolicy`, small
   `driver_resources`), and the main cost is the driver images stored a second time in k3s. The debugging is done by
-  starting the runner by hand.
+  preparing a copied payload with the runner and launching EOPF directly under an IDE, see
+  [Debug a processor locally](debug-processor.md).
 
 ## Related pages
+
+- [Debug a processor locally](debug-processor.md)
 
 - [DPR processors (rs-dpr-service)](../rs-dpr-service/docs/doc/index.md)
 - [Cancel a DPR run](../rs-dpr-service/docs/doc/cancel-dpr-run.md)
