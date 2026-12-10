@@ -74,6 +74,8 @@ Tips:
   `SKIP_PREFECT_TEST_HARNESS=1`.
 - The [local mode](../rs-demo/docs/local-mode.md) runs the whole system on your computer, and allows to test your
   local source code without rebuilding the Docker images.
+- For EOPF processor breakpoints, use the existing processor image and a single-process Dask `LocalCluster`;
+  follow [Debug a processor locally](debug-processor.md). The processor does not run inside rs-dpr-service.
 
 ## Code quality
 
