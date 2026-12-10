@@ -64,7 +64,7 @@ The deployment on a Kubernetes cluster, in several layers and node pools, is des
 All the actors are *RS users*, with specific access rights: end users, operators, administrators and security
 officers. The external data sources provide the raw data and auxiliary data needed by the processing chains. The DPR
 processors and the settings of the Dask clusters that run them are delivered by the
-[EOPF](https://eopf.copernicus.eu/) project. Two targets are supported to deploy RS-Python: a local machine and a
+[EOPF](https://eof.esa.int/eopf/) project. Two targets are supported to deploy RS-Python: a local machine and a
 Kubernetes cluster.
 
 ## Use cases
