@@ -15,7 +15,7 @@ This page lists the specifications and the external documentation applicable to 
 
 | Document | Usage |
 |---|---|
-| [EOPF project](https://eopf.copernicus.eu/) | The re-engineering of the Sentinel processors. |
+| [EOPF project](https://eof.esa.int/eopf/) | The re-engineering of the Sentinel processors. |
 | [EOPF CPM documentation](https://cpm.pages.eopf.copernicus.eu/eopf-cpm/main/index.html) and [source code](https://gitlab.eopf.copernicus.eu/cpm/eopf-cpm) | The Core Python Modules used by the processors. |
 | [Task tables](https://cpm.pages.eopf.copernicus.eu/eopf-cpm/main/processor-orchestration-guide/tasktables.html) | Interface of the processors with the orchestration, see [Task tables and payload file](../rs-client-libraries/docs/doc/flows/tasktable-payload.md). |
 | [Triggering usage and payload file](https://cpm.pages.eopf.copernicus.eu/eopf-cpm/main/processor-orchestration-guide/triggering-usage.html) | How the processors are triggered by [rs-dpr-service](../rs-dpr-service/docs/doc/index.md). |

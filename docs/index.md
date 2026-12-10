@@ -4,7 +4,7 @@ The **Copernicus Reference System Python** (*RS-Python*, sometimes abbreviated *
 software solution to implement, maintain, deploy, operate and monitor
 [Copernicus Sentinel](https://sentinels.copernicus.eu/) data processing workflows, based on the re-engineered
 Level-0, Level-1 and Level-2 Sentinel data processors of the
-[EOPF](https://eopf.copernicus.eu/) (Earth Observation Processing Framework) project.
+[EOPF](https://eof.esa.int/eopf/) (Earth Observation Processing Framework) project.
 
 It is developed for the [European Space Agency (ESA)](https://www.esa.int/) under the
 [Copernicus programme](https://www.copernicus.eu/) of the European Union, and is distributed under the
@@ -86,7 +86,7 @@ RS-Python relies on state-of-the-art open-source tools and standards:
   [STAC API](https://github.com/radiantearth/stac-api-spec). Asynchronous services follow
   [OGC API - Processes](https://ogcapi.ogc.org/processes/).
 - **Re-engineered processors**: the Copernicus processors are re-written in Python by the
-  [EOPF](https://eopf.copernicus.eu/) project, on top of the
+  [EOPF](https://eof.esa.int/eopf/) project, on top of the
   [EOPF Core Python Modules (CPM)](https://cpm.pages.eopf.copernicus.eu/eopf-cpm/main/index.html), and produce
   [Zarr](https://zarr.dev/) products.
 - **Parallel computing** with [Dask](https://www.dask.org/) clusters managed by
@@ -116,7 +116,7 @@ RS-Python is part of the Copernicus ground segment ecosystem and interoperates w
 - the [Copernicus Data Space Ecosystem (CDSE)](https://dataspace.copernicus.eu/), used as a data source,
 - the [Destination Earth](https://destination-earth.eu/) data lake, whose
   [EarthDataHub](https://earthdatahub.destine.eu/) provides e.g. the Copernicus Digital Elevation Model,
-- the [EOPF](https://eopf.copernicus.eu/) project, that delivers the processors and the
+- the [EOPF](https://eof.esa.int/eopf/) project, that delivers the processors and the
   [EOPF sample notebooks](https://github.com/EOPF-Sample-Service/eopf-sample-notebooks).
 
 ## Getting help
