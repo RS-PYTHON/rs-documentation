@@ -6,7 +6,7 @@ the image. The REST service, Prefect, Dask Gateway and k3s are not involved in t
 
 It replaces the old debug setup based on a `localcluster` image containing both rs-dpr-service and the processor.
 The Dask `LocalCluster` feature is still supported; here it runs in the debugger's process instead of in a Job.
-See [Running a processor on Dask](dask-processing.md) for the normal execution architecture.
+See [DPR execution: Kubernetes Jobs and Dask](dask-processing.md) for the normal execution architecture.
 
 ## 1. Prerequisites
 

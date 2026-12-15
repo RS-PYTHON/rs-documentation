@@ -36,9 +36,11 @@ annexes.
   and check the rights of the user for each request.
 - The [external data sources](../rs-server/docs/doc/users/external-data-sources.md) services translate the STAC
   requests into OData requests to the Copernicus stations.
-- The [staging](../rs-server/docs/doc/users/staging.md) and the [processing](../rs-dpr-service/docs/doc/index.md)
-  services run their tasks on Dask clusters, and write the products in the object storage. See
-  [Running a processor on Dask](dask-processing.md) for the details and a review of this design.
+- The [staging](../rs-server/docs/doc/users/staging.md) service runs transfer tasks on Dask clusters.
+  The [processing](../rs-dpr-service/docs/doc/index.md) service creates a dedicated Kubernetes Job per execution:
+  the EOPF driver submits computation to the selected Dask cluster, while SAFE conversions compute locally in
+  their CPM Job. Products are written to object storage. See
+  [DPR execution: Kubernetes Jobs and Dask](dask-processing.md) for the execution architecture.
 - The [catalog](../rs-server/docs/doc/users/catalog.md) stores the metadata of the products in a PostgreSQL
   database ([pgstac](https://github.com/stac-utils/pgstac)).
 

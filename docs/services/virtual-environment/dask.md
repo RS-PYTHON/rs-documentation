@@ -11,6 +11,10 @@ Each Dask cluster is made of a *scheduler* and of one or several *workers*, crea
 contains the code to run (e.g. a DPR processor). The images are described in
 [Dask images](../../rs-workflow-env/docs/dask_images.md).
 
+The EOPF **driver** runs in a separate Kubernetes Job using the selected cluster's image; it is not a worker task.
+SAFE to Zarr conversions also use a Job, but compute locally in that CPM Pod without using Gateway workers.
+See [DPR execution: Kubernetes Jobs and Dask](../../developers/dask-processing.md).
+
 ## Cluster labels
 
 The flows and services find the Dask cluster to use thanks to its **label**, e.g. `dask-staging` for the staging
@@ -37,10 +41,11 @@ the dashboard of the cluster used by a DPR processor run is written in the logs 
 
 !!! warning "Resources"
 
-    The workers of a Dask cluster have a fixed amount of CPU and RAM. If a processor needs more memory than
-    available, the workers are killed and restarted by Dask, and the processing fails. Choose the cluster size
-    according to the needs of the processor (see the `resources_min` section of the processor
-    [task table](../../rs-client-libraries/docs/doc/flows/tasktable-payload.md)).
+    Workers and the driver Job have separate CPU and RAM budgets. Dask may restart a worker approaching its
+    memory limit; Kubernetes can also OOM-kill a container. A driver OOM is not fixed by increasing worker memory.
+    Choose worker resources according to the processor's `resources_min`
+    [task table](../../rs-client-libraries/docs/doc/flows/tasktable-payload.md), and size the Job independently.
+    The Dask dashboard shows worker memory, not driver Pod memory; use Kubernetes/Grafana for the latter.
 
 More information is available in the [Dask documentation](https://docs.dask.org/) and in the
 [Dask Gateway documentation](https://gateway.dask.org/).
