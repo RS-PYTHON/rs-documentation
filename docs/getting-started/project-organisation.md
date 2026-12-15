@@ -41,7 +41,7 @@ The [STAC Browser](https://github.com/radiantearth/stac-browser) web interfaces 
 ### DPR processors
 
 The [DPR processors](../rs-dpr-service/docs/doc/index.md) generate the Sentinel products. They are delivered by
-the [EOPF](https://eopf.copernicus.eu/) project as Python packages, embedded into Docker images by RS-Python, and
+the [EOPF](https://eof.esa.int/eopf/) project as Python packages, embedded into Docker images by RS-Python, and
 run on the Reference System [Dask](https://www.dask.org/) clusters.
 
 ### Prefect

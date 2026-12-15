@@ -20,7 +20,7 @@
 | **Deployment** (Prefect) | A flow made runnable on the platform workers, from the dashboard, an automation or another flow. |
 | **DPR** | Data PRocessor: the re-engineered Sentinel processors, developed by the EOPF project. |
 | **EDRS** | European Data Relay System. |
-| **EOPF** | [Earth Observation Processing Framework](https://eopf.copernicus.eu/): the ESA project that re-engineers the Sentinel processors in Python. |
+| **EOPF** | [Earth Observation Processing Framework](https://eof.esa.int/eopf/): the ESA project that re-engineers the Sentinel processors in Python. |
 | **Flow** (Prefect) | A Python function decorated with `@flow`, that implements a workflow. |
 | **Item** | In STAC, a product described by its metadata, footprint and assets. |
 | **Keycloak** | The [identity and access management](https://www.keycloak.org/) solution of RS-Python. |
