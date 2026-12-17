@@ -125,15 +125,16 @@ during graph construction, staging and output finalisation in the driver.
 | Setting | Shared service default | Local Compose override |
 |---|---|---|
 | CPU request / limit | `500m` / `1` | `500m` / `1` |
-| Memory request / limit | `16Gi` / `16Gi` | `4Gi` / `4Gi` |
+| Memory request / limit | `16Gi` / `16Gi` by default; `32Gi` / `32Gi` for S1L0 | `4Gi` / `4Gi` |
 | Automatic Job retries | `backoffLimit: 0` | Same |
 | Container restart | `restartPolicy: Never` | Same |
 | Finished Job retention | `ttlSecondsAfterFinished: 86400` (24 hours) | Same |
 | Execution deadline / startup timeout | Not set by default | Not set by default |
 
-These are shared defaults for **all processors and conversions**, not per-processor profiles. They are starting
-values, not a guarantee that every full product fits. CPU requests and limits differ, so the template does not
-provide Kubernetes Guaranteed QoS.
+The shared template applies to all processors and conversions unless the configuration supplies an override for
+their normalized processor name. The default file sets one for `s1l0`; local mode supplies a separate file with
+no overrides. These are starting values, not a guarantee that every full product fits. CPU requests and limits
+differ, so the template does not provide Kubernetes Guaranteed QoS.
 
 Size the driver, workers and temporary disk independently using representative products. Compare Pod/cgroup
 memory with Dask worker metrics: the Dask dashboard does not show the driver Pod's memory. Grafana samples may
@@ -199,8 +200,9 @@ The service reads the `template` mapping from
 [`config/processing_job.yaml`](https://github.com/RS-PYTHON/rs-dpr-service/blob/develop/config/processing_job.yaml).
 The launcher sets names, labels, image, command and runtime environment in the parsed manifest; other template
 settings (resources, volumes, placement, pull secrets, optional deadlines) remain deployment configuration.
-There is no `driver_resources` or `driver_pod_overrides` setting: these were names in the original proposal,
-not the implemented configuration interface.
+The optional top-level `resources` mapping overrides selected request/limit quantities per processor. For example,
+`resources.s1l0.requests.memory` and `resources.s1l0.limits.memory` are `32Gi` in the default file; all unspecified
+quantities are inherited from the template. There is no `driver_resources` or `driver_pod_overrides` setting.
 
 | Variable / chart value | Purpose |
 |---|---|
@@ -208,7 +210,7 @@ not the implemented configuration interface.
 | `DPR_PROCESSING_JOB_CONFIG` | Path to the template, default `config/processing_job.yaml`. |
 | `DPR_PROCESSING_JOB_S3_SECRET` | Required existing Secret containing `S3_ACCESSKEY` and `S3_SECRETKEY`. |
 | `DPR_PROCESSING_JOB_POLL_SECONDS` | Job polling interval, default `5` seconds. |
-| Helm `processingJob.config` | Replaces the configuration file, including shared container resources. |
+| Helm `processingJob.config` | Replaces the entire configuration file, including the template and per-processor overrides. |
 | Helm `processingJob.s3SecretName` | Selects the S3 Secret; defaults to the chart's OBS Secret. |
 
 The [rs-dpr-service chart](https://github.com/RS-PYTHON/rs-helm/tree/develop/charts/rs-dpr-service) creates the
@@ -302,7 +304,7 @@ it is not the normal Compose-to-Gateway path.
 | Cancellation | Kubernetes deletion errors are logged, but the OGC record is still removed. Cancellation before creation and concurrent completion are not a durable coordinated protocol. |
 | Retries and side effects | `backoffLimit: 0` avoids ordinary Job failure retries, but Kubernetes may replace a Pod after node loss. Outputs are not transactional; inspect existing data before any manual retry. |
 | Compatibility | Dynamic tasktables still require a compatible service-side Dask client. Image tags must be immutable for reliable driver/worker version alignment. |
-| Resources | One shared Job resource profile, no automatic per-processor sizing, quotas or dedicated node pool. Measure full-size workloads and temporary disk. |
+| Resources | Shared defaults and explicit processor overrides are supported, but no automatic sizing, quotas or dedicated node pool. Measure full-size workloads and temporary disk. |
 | Observability | Log relay is best effort. EOPF receives linked trace context; conversion receives trace environment settings but does not initialise a linked runner span. |
 
 ## Why this architecture
