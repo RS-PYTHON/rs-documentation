@@ -5,6 +5,7 @@ contributors, to:
 
 - pull the source code and open it in an IDE, see [Coding environment](coding-environment.md),
 - run the whole system on your computer, see [Local mode](../rs-demo/docs/local-mode.md),
+- debug an EOPF processor with breakpoints, see [Debug a processor locally](debug-processor.md),
 - understand the architecture, see [System architecture](architecture.md),
 - modify the code, test the changes, push them and open a pull request, see [Contributing](contributing.md),
 - understand the CI/CD and the dependencies between the repositories, see [Repositories and CI/CD](ci-cd.md),

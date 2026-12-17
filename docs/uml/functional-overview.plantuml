@@ -59,6 +59,7 @@ rectangle "Reference System web services" {
 
 rectangle "Platform" {
   component "Dask clusters\n(DPR processors,\nstaging tasks)" as dask
+  component "Runner Jobs\n(EOPF drivers,\nSAFE conversions)" as jobs
   database "Object storage\n(S3 buckets)" as s3
   database "PostgreSQL\n(pgstac)" as pg
   component "Keycloak\n(identity and\naccess management)" as keycloak
@@ -83,7 +84,10 @@ prefect --> osam
 eds --> csc
 staging --> csc
 staging --> dask
-dpr --> dask
+dpr --> jobs : create / monitor
+jobs --> dask : EOPF tasks
+jobs --> s3
+dpr ..> dask : tasktables
 catalog --> pg
 dask --> s3
 osam --> s3
