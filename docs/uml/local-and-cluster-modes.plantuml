@@ -48,6 +48,9 @@ rectangle "Local mode (rs-demo/local-mode, Docker Compose)" as local {
   component "rs-server services\n(no authentication)" as lserver
   component "rs-dpr-service" as ldpr
   component "Dask containers\n(one per cluster)" as ldask
+  node "k3s container" {
+    component "Runner Jobs\n(EOPF / CPM)" as ljobs
+  }
   component "Station mockups\n(rs-testmeans)" as lmock
   database "SeaweedFS\n(S3)" as ls3
   database "PostgreSQL\n(pgstac)" as lpg
@@ -59,6 +62,7 @@ rectangle "Cluster mode (Kubernetes)" as cluster {
   component "rs-server services" as cserver
   component "rs-dpr-service" as cdpr
   component "Dask Gateway\n+ Dask clusters" as cdask
+  component "Runner Jobs\n(EOPF / CPM)" as cjobs
   database "Object storage\n(S3)" as cs3
   database "PostgreSQL\n(CloudNativePG)" as cpg
 }
@@ -68,7 +72,10 @@ ljupyter --> lserver
 ljupyter --> ldpr
 lserver --> lmock
 lserver --> ldask
-ldpr --> ldask
+ldpr --> ljobs : create / monitor
+ljobs --> ldask : EOPF tasks
+ljobs --> ls3
+ldpr ..> ldask : image / tasktables
 lserver --> lpg
 ldask --> ls3
 cjupyter --> cprefect
@@ -76,7 +83,10 @@ cprefect --> cgw
 cgw --> cserver
 cgw --> cdpr
 cserver --> cdask
-cdpr --> cdask
+cdpr --> cjobs : create / monitor
+cjobs --> cdask : EOPF tasks
+cjobs --> cs3
+cdpr ..> cdask : image / tasktables
 cserver --> cpg
 cdask --> cs3
 cserver --> csc
