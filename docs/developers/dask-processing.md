@@ -95,8 +95,11 @@ sequenceDiagram
     end
 ```
 
-The asynchronous API hands blocking submission and monitoring to a thread, so waiting for Kubernetes does not
-block the API event loop.
+Each Job is monitored by an asynchronous task. Synchronous Kubernetes calls use a dedicated thread pool, but
+the monitor sleeps asynchronously between checks without holding a polling thread. Dask/Gateway operations use
+another pool, separate from the API's default pool. See
+[Asynchronous Job monitoring](../rs-dpr-service/docs/doc/index.md#asynchronous-job-monitoring) for the
+before/after diagram, pool limits and remaining timeout caveats.
 
 ### Payload and storage
 
@@ -125,16 +128,16 @@ during graph construction, staging and output finalisation in the driver.
 | Setting | Shared service default | Local Compose override |
 |---|---|---|
 | CPU request / limit | `500m` / `1` | `500m` / `1` |
-| Memory request / limit | `16Gi` / `16Gi` by default; `32Gi` / `32Gi` for S1L0 | `4Gi` / `4Gi` |
+| Memory request / limit | `16Gi` / `16Gi` by default; `32Gi` / `32Gi` for S1L0, S3L1OLCI and S3L2OLCI | `4Gi` / `4Gi` |
 | Automatic Job retries | `backoffLimit: 0` | Same |
 | Container restart | `restartPolicy: Never` | Same |
 | Finished Job retention | `ttlSecondsAfterFinished: 86400` (24 hours) | Same |
 | Execution deadline / startup timeout | Not set by default | Not set by default |
 
 The shared template applies to all processors and conversions unless the configuration supplies an override for
-their normalized processor name. The default file sets one for `s1l0`; local mode supplies a separate file with
-no overrides. These are starting values, not a guarantee that every full product fits. CPU requests and limits
-differ, so the template does not provide Kubernetes Guaranteed QoS.
+their normalized processor name. The default file sets overrides for `s1l0`, `s3l1olci` and `s3l2olci`; local mode
+supplies a separate file with no overrides. These are starting values, not a guarantee that every full product fits.
+CPU requests and limits differ, so the template does not provide Kubernetes Guaranteed QoS.
 
 Size the driver, workers and temporary disk independently using representative products. Compare Pod/cgroup
 memory with Dask worker metrics: the Dask dashboard does not show the driver Pod's memory. Grafana samples may
@@ -203,6 +206,7 @@ settings (resources, volumes, placement, pull secrets, optional deadlines) remai
 The optional top-level `resources` mapping overrides selected request/limit quantities per processor. For example,
 `resources.s1l0.requests.memory` and `resources.s1l0.limits.memory` are `32Gi` in the default file; all unspecified
 quantities are inherited from the template. There is no `driver_resources` or `driver_pod_overrides` setting.
+The default file also assigns `32Gi` memory requests and limits to `s3l1olci` and `s3l2olci`.
 
 | Variable / chart value | Purpose |
 |---|---|
@@ -242,7 +246,8 @@ Short Jobs can finish between polls. It follows Pod output and forwards it to th
 The complete `Python package versions:` list is grouped into one log entry (bounded to 1 MiB); this is not a
 general-purpose multiline log parser.
 
-Interrupted Kubernetes log reads are retried with a backoff of 1, 2, 5, 10, then 30 seconds. Timestamp-based
+The Kubernetes log stream also uses the 30-second read timeout: a silent Pod can produce `Read timed out`
+warnings without failing. Interrupted reads are retried with a backoff of 1, 2, 5, 10, then 30 seconds. Timestamp-based
 resumption suppresses already-read output, but it is **best effort**, not a durable exactly-once log transport:
 rotation and timestamp-boundary cases can lose output. A normal stream end or HTTP 400/404 ends the relay.
 Job-status polling is independent: a log-stream problem does not itself fail a processor.
